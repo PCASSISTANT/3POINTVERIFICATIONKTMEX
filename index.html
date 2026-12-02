@@ -36,6 +36,7 @@
         flex-direction: column;
     }
 
+    /* VISTA DE LOGIN */
     .login-container {
         display: flex;
         flex-direction: column;
@@ -60,6 +61,7 @@
         border-color: var(--blue-btn);
     }
 
+    /* HEADER Y CHIP DE USUARIO */
     .scan-header {
         display: flex;
         justify-content: space-between;
@@ -83,6 +85,7 @@
         font-weight: 600;
     }
 
+    /* BARRITAS DE PROGRESO */
     .progress-container {
         display: flex;
         gap: 8px;
@@ -102,6 +105,7 @@
         box-shadow: 0 0 10px rgba(16, 185, 129, 0.6);
     }
 
+    /* CAJA PRINCIPAL DE ESCANEO */
     .workspace {
         flex: 1;
         padding: 0 20px;
@@ -137,6 +141,7 @@
         word-break: break-all;
     }
 
+    /* BOTONES Y ETIQUETAS */
     .btn-blue-large {
         background-color: var(--blue-btn);
         color: white;
@@ -192,6 +197,7 @@
         border: 0;
     }
 
+    /* ELEMENTOS DEL PASO 3 (OCR TTMX) Y PASO 4 (TEKIN) */
     #ocr-viewport {
         display: none;
         width: 100%;
@@ -256,6 +262,7 @@
         cursor: pointer;
     }
 
+    /* POPUPS Y BLOQUEO */
     #msg-pop {
         position: absolute;
         top: -40px;
@@ -319,14 +326,14 @@
             <h2 id="main-prompt" class="scan-prompt-text">ESPERANDO ESCANEO...</h2>
             <div id="sub-prompt" class="scan-sub-text"></div>
 
-            <!-- Cámara OCR (usada en Paso 3 cuando el cliente final es TTMX) -->
+            <!-- Cámara OCR (Paso 3 cuando cliente final es TTMX) -->
             <div id="ocr-viewport">
                 <div id="ocr-live-read" class="ocr-raw-live">BUSCANDO KANBAN DE CLIENTE...</div>
                 <video id="webcam" autoplay playsinline webkit-playsinline muted></video>
                 <div class="ocr-reticle"></div>
             </div>
 
-            <!-- Interfaz Tekin para Paso 4 -->
+            <!-- Interfaz Tekin (Paso 4) -->
             <div id="step4-container" style="display:none; width:100%; flex-direction:column; align-items:center;">
                 <img id="img-tekin" class="img-verify" alt="Referencia Tekin">
                 <div id="options-area" class="tekin-options"></div>
@@ -371,7 +378,6 @@
     const db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
     const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/1GkWY2r-kz_wfv_-LPEeFEdKe1qNILTV86pln2xg_rIM/gviz/tq?tqx=out:csv";
 
-    const ALLOWED_CLIENTS = new Set(["TABC", "TMMBC", "TTMX"]);
     const BASE_M_CODES = new Set([
         "M452","M300","M976","M776","M270","M561","M012","M387","M250","M971",
         "M051","M124","M279","M981","M342","M463","M556","M645","M788","M837",
@@ -390,7 +396,7 @@
     let learnedThresholds = [125, 105, 145];
     let thresholdIdx = 0;
 
-    // Estado del flujo
+    // Variables de estado
     let user = null;
     let step = 1;
     let jamaita = "";
@@ -398,7 +404,7 @@
     let kanbanParte = "";
     let idCliente = "";
     let expectedIdCliente = "";
-    let clienteFinal = ""; // "TTMX" | "TMMBC" | "TABC"
+    let clienteFinal = ""; // "TMMBC" | "TABC" | "TTMX"
     let activeSheetRow = null;
     let pendingData = null;
     let retryCount = 0;
@@ -408,6 +414,18 @@
     const roiCanvas = document.createElement('canvas');
     roiCanvas.width = 260; roiCanvas.height = 80;
     const roiCtx = roiCanvas.getContext('2d', { willReadFrequently: true });
+
+    // Determina el flujo a ejecutar según la columna K (índice 10)
+    function resolveClientMode(rawColK) {
+        const k = String(rawColK || "").trim().toUpperCase();
+        if (k === "TMMBC" || k === "TABC" || k.includes("TMMBC") || k.includes("TABC")) {
+            return "TMMBC"; // Ejecuta App 1 (QR Cliente con escáner)
+        }
+        if (k === "TTMX" || k.includes("TTMX") || k !== "") {
+            return "TTMX";  // Ejecuta App 2 (Cámara OCR)
+        }
+        return "";
+    }
 
     // 1. INICIALIZACIÓN
     async function initBackgroundResources() {
@@ -565,12 +583,12 @@
         if (step === 1) {
             title.innerText = "PASO 1: JAMAITA";
             mainPrompt.innerText = "ESPERANDO ESCANEO...";
-            subPrompt.innerText = "Escanea Jamaita/Sebango o Kanban que inicie con T";
+            subPrompt.innerText = "Escanea Jamaita/Sebango o Kanban que empiece con T";
             focusHardwareScanner();
         } else if (step === 2) {
             title.innerText = "PASO 2: KANBAN";
             mainPrompt.innerText = "ESPERANDO KANBAN...";
-            subPrompt.innerText = `JAMAITA: ${jamaita || "SIN JAMAITA"} | CLIENTE: ${clienteFinal}`;
+            subPrompt.innerText = `JAMAITA: ${jamaita} | CLIENTE: ${clienteFinal}`;
             focusHardwareScanner();
         } else if (step === 3) {
             if (clienteFinal === "TTMX") {
@@ -580,7 +598,7 @@
                 document.getElementById('btn-manual-trigger').style.display = 'none';
                 startCameraOCR();
             } else {
-                title.innerText = `PASO 3: QR CLIENTE (${clienteFinal})`;
+                title.innerText = "PASO 3: QR CLIENTE (TMMBC)";
                 mainPrompt.innerText = "ESPERANDO QR CLIENTE...";
                 subPrompt.innerText = `CLIENTE: ${clienteFinal} | PARTE: ${kanbanParte}`;
                 focusHardwareScanner();
@@ -599,6 +617,11 @@
         if (wedge) wedge.focus();
     }
 
+    function canAcceptScan() {
+        if (!user || paused) return false;
+        return (step === 1 || step === 2 || (step === 3 && clienteFinal === "TMMBC"));
+    }
+
     setInterval(() => {
         const active = document.activeElement;
         if (!user) {
@@ -610,17 +633,14 @@
                     document.getElementById('pin-input').focus();
                 }
             }
-        } else {
-            const needsScanner = (step === 1 || step === 2 || (step === 3 && clienteFinal !== "TTMX"));
-            if (needsScanner && !paused) {
-                if (!active || (active.id !== 'zebra-wedge-input' && active.id !== 'pin-tl' && active.tagName !== 'BUTTON')) {
-                    focusHardwareScanner();
-                }
+        } else if (canAcceptScan()) {
+            if (!active || (active.id !== 'zebra-wedge-input' && active.id !== 'pin-tl' && active.tagName !== 'BUTTON')) {
+                focusHardwareScanner();
             }
         }
     }, 500);
 
-    // Lectura DataWedge / Teclado
+    // Eventos de Login y Escáner DataWedge
     document.getElementById('nom-input').addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.keyCode === 13 || e.keyCode === 9) {
             e.preventDefault();
@@ -635,11 +655,6 @@
     });
 
     const wedgeInput = document.getElementById('zebra-wedge-input');
-
-    function canAcceptScan() {
-        if (!user || paused) return false;
-        return (step === 1 || step === 2 || (step === 3 && clienteFinal !== "TTMX"));
-    }
 
     function triggerBarcodeProcess(val) {
         val = val.trim();
@@ -711,7 +726,7 @@
         }
     });
 
-    // Helper: parsear número de parte desde escaneo de Kanban
+    // Extrae el número de parte de un Kanban KTMEX (ej: T-67141-0K010-00 -> 67141-0K010)
     function parseKanbanPart(rawVal) {
         const parts = rawVal.split('-');
         let parsedPart = rawVal;
@@ -725,7 +740,18 @@
         return parsedPart.replace(/-00$/i, '').trim().toUpperCase();
     }
 
-    // Helper: extraer IDC de QR cliente para TMMBC / TABC
+    function normalizePartKey(str) {
+        return String(str || "").replace(/[^A-Z0-9]/gi, '').toUpperCase();
+    }
+
+    function matchPartCell(cellJ, parsedPart, rawVal) {
+        const j = String(cellJ || "").trim().toUpperCase();
+        if (!j) return false;
+        if (j === parsedPart || j === rawVal.toUpperCase()) return true;
+        return normalizePartKey(j) === normalizePartKey(parsedPart);
+    }
+
+    // Extraer IDC de QR cliente para TMMBC / TABC
     function extractIDCFromClientQR(rawQr, expectedIDC) {
         const upperQr = rawQr.toUpperCase();
         const stdMatch = upperQr.match(/50500[A-Z0-9]{2}([A-Z0-9]{4})/);
@@ -750,43 +776,45 @@
         const rawVal = val.trim();
         const upperVal = rawVal.toUpperCase();
 
-        // PASO 1: JAMAITA/SEBANGO — O SALTO DIRECTO SI INICIA CON "T"
+        // ============================================================
+        // PASO 1: JAMAITA/SEBANGO — O SALTO DIRECTO SI EMPIEZA CON "T"
+        // ============================================================
         if (step === 1) {
             if (upperVal.startsWith("T")) {
-                // El operador escaneó directamente un Kanban que empieza con "T" (sin Jamaita)
                 const parsedPart = parseKanbanPart(rawVal);
-                const candidateRows = sheetData.filter(row => {
-                    const cellJ = row[9] ? row[9].trim().toUpperCase() : '';
-                    const cellK = row[10] ? row[10].trim().toUpperCase() : '';
-                    return cellJ === parsedPart && ALLOWED_CLIENTS.has(cellK);
+
+                // Buscar la parte en columna J (row[9]) y obtener cliente en columna K (row[10])
+                const matchedRow = sheetData.find((row, idx) => {
+                    if (idx === 0) return false; // omitir encabezado
+                    return matchPartCell(row[9], parsedPart, rawVal) && resolveClientMode(row[10]) !== "";
                 });
 
-                if (candidateRows.length === 0) {
+                if (!matchedRow) {
                     handleStepFailure(
                         "KANBAN (T) NO ENCONTRADO",
-                        `Parte "${parsedPart}" no encontrada con cliente válido (TMMBC/TABC/TTMX).`
+                        `Parte "${parsedPart}" no encontrada o sin Cliente Final en columna K.`
                     );
                     return;
                 }
 
-                const matchedRow = candidateRows[0];
-                const detectedCF = matchedRow[10] ? matchedRow[10].trim().toUpperCase() : "";
-                const detectedSebango = matchedRow[7] ? matchedRow[7].trim().toUpperCase() : "";
+                const mode = resolveClientMode(matchedRow[10]);
+                const rawClientLabel = String(matchedRow[10] || mode).trim().toUpperCase();
+                const detectedSebango = matchedRow[7] ? matchedRow[7].trim().toUpperCase() : "SIN-JAMAITA";
 
                 skippedJamaita = true;
-                kanbanParte = parsedPart;
-                clienteFinal = detectedCF;
-                jamaita = detectedSebango || "SIN-JAMAITA";
+                clienteFinal = mode; // "TMMBC" o "TTMX"
+                jamaita = detectedSebango;
+                kanbanParte = matchedRow[9] ? matchedRow[9].trim().toUpperCase() : parsedPart;
                 activeSheetRow = matchedRow;
                 expectedIdCliente = matchedRow[8] ? matchedRow[8].trim().toUpperCase() : "";
 
                 document.getElementById('main-prompt').innerText = `¡KANBAN DIRECTO OK!`;
-                document.getElementById('sub-prompt').innerText = `PARTE: ${kanbanParte} | CLIENTE: ${clienteFinal}`;
+                document.getElementById('sub-prompt').innerText = `PARTE: ${kanbanParte} | CLIENTE: ${rawClientLabel}`;
                 document.getElementById('btn-manual-trigger').style.display = 'none';
 
-                logToDB("OK", `Paso 1 omitido (Kanban inicia con T): Parte ${kanbanParte} | Cliente ${clienteFinal} | Sebango ${jamaita}`);
+                logToDB("OK", `Paso 1 omitido (Kanban inicia con T): Parte ${kanbanParte} | Col K: ${rawClientLabel} -> Flujo ${clienteFinal}`);
 
-                // Pasa directo al Paso 3 (se omite Jamaita y ya se validó el Kanban)
+                // Salta Jamaita (Paso 1) y pasa directo al Paso 3
                 setTimeout(() => {
                     step = 3;
                     updateUIForStep();
@@ -794,52 +822,58 @@
                 return;
             }
 
-            // Flujo normal con Jamaita / Sebango
+            // Flujo normal: escaneo de Jamaita / Sebango (columna H -> row[7])
             const scannedSebango = upperVal;
-            const rowMatch = sheetData.find(row => row[7] && row[7].trim().toUpperCase() === scannedSebango);
+            const rowMatch = sheetData.find((row, idx) => {
+                if (idx === 0) return false;
+                return row[7] && row[7].trim().toUpperCase() === scannedSebango;
+            });
 
             if (!rowMatch) {
-                handleStepFailure("SEBANGO NO ENCONTRADO EN BD", "Sebango no registrado. Reintentando...");
+                handleStepFailure("SEBANGO NO ENCONTRADO EN BD", "Sebango no registrado en base de datos.");
                 return;
             }
 
-            const rowCF = rowMatch[10] ? rowMatch[10].trim().toUpperCase() : "";
-            if (!ALLOWED_CLIENTS.has(rowCF)) {
+            const mode = resolveClientMode(rowMatch[10]);
+            if (!mode) {
                 handleStepFailure(
-                    `CLIENTE NO PERMITIDO (${rowCF || "SIN CF"})`,
-                    `Cliente "${rowCF || "N/A"}" no habilitado.`
+                    "CLIENTE NO DEFINIDO EN COL K",
+                    `El Sebango ${scannedSebango} no tiene cliente válido en columna K.`
                 );
                 return;
             }
 
+            const rawClientLabel = String(rowMatch[10] || mode).trim().toUpperCase();
             skippedJamaita = false;
             jamaita = scannedSebango;
-            clienteFinal = rowCF;
+            clienteFinal = mode; // "TMMBC" o "TTMX"
 
             document.getElementById('main-prompt').innerText = `¡JAMAITA OK!`;
-            document.getElementById('sub-prompt').innerText = `${jamaita} (${clienteFinal})`;
+            document.getElementById('sub-prompt').innerText = `${jamaita} (${rawClientLabel})`;
             document.getElementById('btn-manual-trigger').style.display = 'none';
 
-            logToDB("OK", `Paso 1: Jamaita OK (${jamaita} - ${clienteFinal})`);
+            logToDB("OK", `Paso 1: Jamaita OK (${jamaita} | Col K: ${rawClientLabel} -> Flujo ${clienteFinal})`);
             setTimeout(() => {
                 step = 2;
                 updateUIForStep();
             }, 200);
         }
 
+        // ============================================================
         // PASO 2: KANBAN
+        // ============================================================
         else if (step === 2) {
             const parsedPart = parseKanbanPart(rawVal);
 
-            const matchedRow = sheetData.find(row => {
+            const matchedRow = sheetData.find((row, idx) => {
+                if (idx === 0) return false;
                 const cellH = row[7] ? row[7].trim().toUpperCase() : '';
-                const cellJ = row[9] ? row[9].trim().toUpperCase() : '';
-                const cellK = row[10] ? row[10].trim().toUpperCase() : '';
-                return cellH === jamaita && cellJ === parsedPart && cellK === clienteFinal;
+                const rowMode = resolveClientMode(row[10]);
+                return cellH === jamaita && matchPartCell(row[9], parsedPart, rawVal) && rowMode === clienteFinal;
             });
 
             if (matchedRow) {
-                kanbanParte = parsedPart;
+                kanbanParte = matchedRow[9] ? matchedRow[9].trim().toUpperCase() : parsedPart;
                 activeSheetRow = matchedRow;
                 expectedIdCliente = matchedRow[8] ? matchedRow[8].trim().toUpperCase() : '';
 
@@ -857,16 +891,18 @@
             }
         }
 
-        // PASO 3: ID CLIENTE (QR para TMMBC/TABC o OCR para TTMX)
+        // ============================================================
+        // PASO 3: ID CLIENTE (APP 1 = TMMBC QR | APP 2 = TTMX OCR)
+        // ============================================================
         else if (step === 3) {
             if (clienteFinal === "TTMX") {
                 idCliente = upperVal;
-                const validRow = sheetData.find(row => {
+                const validRow = sheetData.find((row, idx) => {
+                    if (idx === 0) return false;
                     const cellI = row[8] ? row[8].trim().toUpperCase() : '';
-                    const cellJ = row[9] ? row[9].trim().toUpperCase() : '';
-                    const cellK = row[10] ? row[10].trim().toUpperCase() : '';
+                    const rowMode = resolveClientMode(row[10]);
                     const matchSebango = skippedJamaita ? true : (row[7] && row[7].trim().toUpperCase() === jamaita);
-                    return matchSebango && cellJ === kanbanParte && cellI === idCliente && (!cellK || cellK === "TTMX");
+                    return matchSebango && matchPartCell(row[9], kanbanParte, kanbanParte) && cellI === idCliente && rowMode === "TTMX";
                 });
 
                 if (validRow) {
@@ -889,18 +925,18 @@
                     handleStepFailure("ID CLIENTE INCORRECTO", "Lectura de Cliente incorrecta para TTMX. Reintentando...");
                 }
             } else {
-                // TMMBC / TABC por QR
+                // Flujo App 1 (TMMBC / TABC por escaneo QR)
                 const extractedIDC = extractIDCFromClientQR(rawVal, expectedIdCliente);
 
-                const validRow = sheetData.find(row => {
+                const validRow = sheetData.find((row, idx) => {
+                    if (idx === 0) return false;
                     const cellI = row[8] ? row[8].trim().toUpperCase() : '';
-                    const cellJ = row[9] ? row[9].trim().toUpperCase() : '';
-                    const cellK = row[10] ? row[10].trim().toUpperCase() : '';
+                    const rowMode = resolveClientMode(row[10]);
                     const matchSebango = skippedJamaita ? true : (row[7] && row[7].trim().toUpperCase() === jamaita);
                     return (
                         matchSebango &&
-                        cellJ === kanbanParte &&
-                        cellK === clienteFinal &&
+                        matchPartCell(row[9], kanbanParte, kanbanParte) &&
+                        rowMode === "TMMBC" &&
                         cellI === extractedIDC &&
                         extractedIDC !== "" &&
                         extractedIDC !== "-"
@@ -970,7 +1006,8 @@
     function stopCameraOCR() {
         if (ocrTimer) { clearInterval(ocrTimer); ocrTimer = null; }
         if (videoStream) { videoStream.getTracks().forEach(t => t.stop()); videoStream = null; }
-        document.getElementById('ocr-viewport').style.display = 'none';
+        const ocrView = document.getElementById('ocr-viewport');
+        if (ocrView) ocrView.style.display = 'none';
     }
 
     function normalizeOcrCandidate(rawToken) {
@@ -1077,7 +1114,7 @@
 
         const hasFirestoreTekin = pendingData && pendingData.Tekin_OK && !["NA", "N/A", "-"].includes(String(pendingData.Tekin_OK).trim().toUpperCase());
 
-        if (clienteFinal !== "TTMX" && !hasFirestoreTekin && (!sheetTekin || sheetTekin === "NA" || sheetTekin === "N/A" || sheetTekin === "-")) {
+        if (clienteFinal === "TMMBC" && !hasFirestoreTekin && (!sheetTekin || sheetTekin === "NA" || sheetTekin === "N/A" || sheetTekin === "-")) {
             logToDB("OK", `Paso 4: Tekin omitido automáticamente (NA) - ${idCliente}`);
             resetCycle();
             return;
